@@ -184,7 +184,7 @@
                 ],
                 "value": {
                   "fixedAmount": {
-                    "amount": "0.00",
+                    "amount": "0.01",
                     "appliesToEachItem": false
                   }
                 }
@@ -201,7 +201,7 @@
                 ],
                 "value": {
                   "fixedAmount": {
-                    "amount": "0.00",
+                    "amount": "0.01",
                     "appliesToEachItem": false
                   }
                 }
@@ -218,7 +218,7 @@
                 ],
                 "value": {
                   "fixedAmount": {
-                    "amount": "0.00",
+                    "amount": "0.01",
                     "appliesToEachItem": false
                   }
                 }

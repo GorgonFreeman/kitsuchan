@@ -1,0 +1,103 @@
+{
+  "payload": {
+    "export": "cart-lines-discounts-generate-run",
+    "target": "cart.lines.discounts.generate.run",
+    "input": {
+      "cart": {
+        "lines": [
+          {
+            "id": "gid://shopify/CartLine/eligible-1",
+            "quantity": 1,
+            "excludeAttribute": null,
+            "cost": {
+              "amountPerQuantity": {
+                "amount": "45.00",
+                "currencyCode": "GBP"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "product": {
+                "collectionMemberships": [
+                  {
+                    "collectionId": "gid://shopify/Collection/729256034677",
+                    "isMember": true
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "localization": {
+        "market": {
+          "id": "gid://shopify/Market/1"
+        }
+      },
+      "presentmentCurrencyRate": "1",
+      "shop": {
+        "metafield": {
+          "jsonValue": {
+            "base": "GBP",
+            "GBP": 1
+          }
+        }
+      },
+      "discount": {
+        "discountClasses": [
+          "PRODUCT"
+        ],
+        "metafield": {
+          "jsonValue": {
+            "collectionIds": [
+              "gid://shopify/Collection/729256034677"
+            ],
+            "bundleCollectionIds": [],
+            "eligibleCollectionIds": [
+              "gid://shopify/Collection/729256034677"
+            ],
+            "itemCount": 2,
+            "discountTitle": "Spend & Save [discountAmount] GBP",
+            "pricingMode": "single",
+            "shopCurrencyCode": "GBP",
+            "bundlePrice": "100.00",
+            "spendSaveFixedCsv": "40|10,75|20,100|30"
+          }
+        }
+      }
+    },
+    "inputQueryVariables": {
+      "collectionIds": [
+        "gid://shopify/Collection/729256034677"
+      ]
+    },
+    "output": {
+      "operations": [
+        {
+          "productDiscountsAdd": {
+            "candidates": [
+              {
+                "message": "Spend & Save 10 GBP",
+                "targets": [
+                  {
+                    "cartLine": {
+                      "id": "gid://shopify/CartLine/eligible-1",
+                      "quantity": 1
+                    }
+                  }
+                ],
+                "value": {
+                  "fixedAmount": {
+                    "amount": "10.00",
+                    "appliesToEachItem": false
+                  }
+                }
+              }
+            ],
+            "selectionStrategy": "ALL"
+          }
+        }
+      ]
+    }
+  }
+}
