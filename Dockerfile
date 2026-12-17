@@ -16,6 +16,7 @@ RUN npm ci --omit=dev
 COPY server.js shopify-server.js ./
 COPY api ./api
 COPY utils ./utils
+COPY public ./public
 COPY --from=builder /app/dist ./dist
 ENV PORT=8080
 EXPOSE 8080

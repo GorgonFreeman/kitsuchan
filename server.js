@@ -8,6 +8,7 @@ import { shopify } from './shopify-server.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const distDir = resolve(__dirname, 'dist');
+const publicDir = resolve(__dirname, 'public');
 
 const mimeByExt = {
   '.css': 'text/css; charset=utf-8',
@@ -79,6 +80,28 @@ function serveDistAsset(res, pathname) {
   return true;
 }
 
+function servePublicAsset(res, pathname) {
+  const relativePath = pathname.replace(/^\/+/, '');
+  if (!relativePath || relativePath.includes('..')) return false;
+
+  const filePath = resolve(publicDir, relativePath);
+  if (!filePath.startsWith(publicDir)) {
+    res.writeHead(403);
+    res.end();
+    return true;
+  }
+  if (!existsSync(filePath)) return false;
+
+  const ext = extname(filePath);
+  const type = mimeByExt[ ext ] ?? 'application/octet-stream';
+  res.writeHead(200, {
+    'Content-Type': type,
+    'Cache-Control': 'public, max-age=86400',
+  });
+  res.end(readFileSync(filePath));
+  return true;
+}
+
 const useRedis = Boolean(process.env.UPSTASH_REDIS_REST_URL?.trim() && process.env.UPSTASH_REDIS_REST_TOKEN?.trim());
 const redis = useRedis
   ? new Redis({
@@ -135,6 +158,7 @@ async function handleRequest(req, res) {
   }
 
   if (serveDistAsset(res, url.pathname)) return;
+  if (servePublicAsset(res, url.pathname)) return;
 
   if (url.pathname.startsWith('/api/')) {
     const apiMatch = url.pathname.match(/^\/api\/([^/]+)$/);
