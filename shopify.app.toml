@@ -31,3 +31,6 @@ redirect_urls = ['https://kitsuchan-446695340286.australia-southeast1.run.app/au
 
 [pos]
 embedded = false
+
+[network_access]
+allowed_sources = []
