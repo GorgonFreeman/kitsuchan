@@ -7,7 +7,13 @@ declare module './src/ActionExtension.jsx' {
 }
 
 //@ts-ignore
-declare module './src/components/ValueEditor.jsx' {
+declare module './src/ActionExtension.jsx' {
+  const shopify: import('@shopify/ui-extensions/admin.product-index.selection-action.render').Api;
+  const globalThis: { shopify: typeof shopify };
+}
+
+//@ts-ignore
+declare module './src/ActionExtension.jsx' {
   const shopify: import('@shopify/ui-extensions/admin.product-index.action.render').Api;
   const globalThis: { shopify: typeof shopify };
 }
@@ -25,7 +31,7 @@ declare module './src/components/ValueEditor.jsx' {
 }
 
 //@ts-ignore
-declare module './src/operations.js' {
+declare module './src/components/ValueEditor.jsx' {
   const shopify: import('@shopify/ui-extensions/admin.product-index.action.render').Api;
   const globalThis: { shopify: typeof shopify };
 }
@@ -43,7 +49,7 @@ declare module './src/operations.js' {
 }
 
 //@ts-ignore
-declare module './src/valueCodec.js' {
+declare module './src/operations.js' {
   const shopify: import('@shopify/ui-extensions/admin.product-index.action.render').Api;
   const globalThis: { shopify: typeof shopify };
 }
@@ -57,6 +63,12 @@ declare module './src/valueCodec.js' {
 //@ts-ignore
 declare module './src/valueCodec.js' {
   const shopify: import('@shopify/ui-extensions/admin.product-index.selection-action.render').Api;
+  const globalThis: { shopify: typeof shopify };
+}
+
+//@ts-ignore
+declare module './src/valueCodec.js' {
+  const shopify: import('@shopify/ui-extensions/admin.product-index.action.render').Api;
   const globalThis: { shopify: typeof shopify };
 }
 
