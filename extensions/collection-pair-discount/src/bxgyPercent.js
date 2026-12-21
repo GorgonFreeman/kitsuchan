@@ -5,7 +5,7 @@
   * eligible upwards. Paid qualifiers are the next-cheapest remaining qualify
   * units — the most expensive units can sit outside any group.
   *
-  * All paid qualifier units in a group get a $0.01 vanity so this function claims
+  * All paid qualifier units in a group get a $0.00 vanity so this function claims
   * them and competes as one group against discount codes. Leftover units outside
   * any group are untouched.
   *
@@ -26,7 +26,7 @@
   * }} UnitDiscount
   */
 
-export const VANITY_CENTS = 1;
+export const VANITY_CENTS = 0;
 
 /**
   * @param {BxGyUnit[]} units

@@ -572,7 +572,7 @@ function proportionalDiscountCents(unitPricesCents, bundlePriceCents) {
 // BxGy percent (B2G1 / B1G50 / B1HG50Sw)
 // ---------------------------------------------------------------------------
 
-const VANITY_CENTS = 1;
+const VANITY_CENTS = 0;
 
 /**
  * Midway grouping: count how many full groups fit, then assign discount slots
