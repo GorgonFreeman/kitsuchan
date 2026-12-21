@@ -27,7 +27,9 @@ access.admin = "merchant_read_write"
 access.storefront = "none"
 
 [auth]
-redirect_urls = ['https://kitsuchan-446695340286.australia-southeast1.run.app/auth/callback']
+redirect_urls = [
+  'https://kitsuchan-446695340286.australia-southeast1.run.app/auth/callback',
+]
 
 [pos]
 embedded = false
