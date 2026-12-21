@@ -1,10 +1,13 @@
 /** @jsxImportSource preact */
 import '@shopify/ui-extensions/preact';
 import { render } from 'preact';
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 
-const ORDER_GET_URL = 'https://australia-southeast1-foxtware-rocks.cloudfunctions.net/extEndPeoplevoxOrderGet';
-const ORDER_EDIT_URL = 'https://australia-southeast1-foxtware-rocks.cloudfunctions.net/extEndPeoplevoxOrderEdit';
+const FUNCTIONS_URL = 'https://australia-southeast1-foxtware-rocks.cloudfunctions.net';
+const DETAILS_GET_URL = `${ FUNCTIONS_URL }/extEndPeoplevoxOrderDetailsGet`;
+const HOLD_SET_URL = `${ FUNCTIONS_URL }/extEndPeoplevoxOrderHoldSet`;
+const UNSYNC_URL = `${ FUNCTIONS_URL }/extEndPeoplevoxOrderUnsyncFromShopify`;
+const SYNC_URL = `${ FUNCTIONS_URL }/extEndPeoplevoxOrderSyncFromShopify`;
 const LOGO_URL = 'https://kitsuchan-446695340286.australia-southeast1.run.app/kitsuchan.png';
 
 export default async () => {
@@ -17,187 +20,186 @@ function gidToId(gid) {
   return parts[ parts.length - 1 ] ?? '';
 }
 
-function truthyPvxFlag(value) {
-  if (value === true || value === 1) return true;
-  if (value === false || value === 0 || value == null || value === '') return false;
-  const normalised = String(value).trim().toLowerCase();
-  return normalised === 'true' || normalised === '1' || normalised === 'yes';
-}
-
-function onHoldFromOrder(order) {
-  return truthyPvxFlag(order?.OnHold) || truthyPvxFlag(order?.StopShip);
-}
-
-async function getOrder(salesOrderNumber) {
-  const res = await fetch(ORDER_GET_URL, {
+async function shopDomainGet() {
+  const res = await fetch('shopify:admin/api/graphql.json', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      salesOrderNumber,
-    }),
+    body: JSON.stringify({ query: '{ shop { myshopifyDomain } }' }),
   });
 
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok || body.ok !== true) {
-    throw new Error(body.error?.message ?? body.message ?? `HTTP ${ res.status }`);
+  const body = await res.json();
+  const shopDomain = body.data?.shop?.myshopifyDomain;
+  if (!shopDomain) {
+    throw new Error(JSON.stringify(body.errors ?? body, null, 2));
   }
 
-  return body.data;
+  return shopDomain;
 }
 
-async function editHold(salesOrderNumber, hold) {
-  const res = await fetch(ORDER_EDIT_URL, {
+async function callEndpoint(url, payload) {
+  const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      orderPayload: {
-        SalesOrderNumber: salesOrderNumber,
-        OnHold: hold,
-        StopShip: hold,
-      },
-    }),
+    body: JSON.stringify(payload),
   });
 
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok || body.ok !== true) {
-    throw new Error(body.error?.message ?? body.message ?? `HTTP ${ res.status }`);
+  const text = await res.text();
+  let body = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = null;
   }
 
-  return body.data;
+  if (res.ok && body?.ok === true) {
+    return body.data;
+  }
+
+  throw new Error(JSON.stringify(body?.error ?? body ?? { status: res.status, text }, null, 2));
 }
 
 function Extension() {
   const { i18n, data } = shopify;
 
-  const orderId = data.selected?.[ 0 ]?.id ?? '';
-  const salesOrderNumber = gidToId(orderId);
+  const orderId = gidToId(data.selected?.[ 0 ]?.id);
+  const shopDomainRef = useRef(null);
 
-  const [ status, setStatus ] = useState('idle');
-  const [ onHold, setOnHold ] = useState(null);
-  const [ errorMessage, setErrorMessage ] = useState('');
-  const [ actionPending, setActionPending ] = useState(false);
+  const [ view, setView ] = useState('idle');
+  const [ details, setDetails ] = useState(null);
+  const [ errorText, setErrorText ] = useState('');
+  const [ pendingAction, setPendingAction ] = useState(null);
 
-  async function checkOrder() {
-    if (!salesOrderNumber) return;
-    setStatus('loading');
-    setErrorMessage('');
+  async function runAction(url, pendingKey, extraPayload = {}) {
+    setPendingAction(pendingKey);
 
     try {
-      const order = await getOrder(salesOrderNumber);
-      setOnHold(onHoldFromOrder(order));
-      setStatus('ready');
-    } catch (err) {
-      console.log('pvxHoldStatusError', err);
-      setErrorMessage(err instanceof Error ? err.message : String(err));
-      setStatus('error');
-    }
-  }
+      if (!shopDomainRef.current) {
+        shopDomainRef.current = await shopDomainGet();
+      }
 
-  async function setHold(hold) {
-    if (!salesOrderNumber) return;
-    setActionPending(true);
-    setErrorMessage('');
+      const orderDetails = await callEndpoint(url, {
+        shopDomain: shopDomainRef.current,
+        orderId,
+        ...extraPayload,
+      });
 
-    try {
-      await editHold(salesOrderNumber, hold);
-      const order = await getOrder(salesOrderNumber);
-      setOnHold(onHoldFromOrder(order));
-      setStatus('ready');
+      setDetails(orderDetails);
+      setView(orderDetails.found ? 'found' : 'notFound');
     } catch (err) {
-      console.log('pvxHoldStatusError', err);
-      setErrorMessage(err instanceof Error ? err.message : String(err));
-      setStatus('error');
+      console.log('pvxOrderBlockError', err);
+      setErrorText(err instanceof Error ? err.message : String(err));
+      setView('error');
     } finally {
-      setActionPending(false);
+      setPendingAction(null);
     }
   }
 
-  const hasOrder = Boolean(salesOrderNumber);
-  const isIdle = status === 'idle';
-  const isLoading = status === 'loading';
-  const isReady = status === 'ready';
-  const isError = status === 'error';
+  function checkOrder() {
+    setView('loading');
+    runAction(DETAILS_GET_URL, 'check');
+  }
+
+  const isBusy = pendingAction !== null;
+  const isFound = view === 'found';
 
   return (
-    <s-admin-block heading={ i18n.translate('status-block-heading') }>
+    <s-admin-block heading={ isFound ? details.orderName : i18n.translate('status-block-heading') }>
       <s-stack direction="block" gap="base">
-        { !hasOrder && (
+        { !orderId && (
           <s-banner tone="warning">
             <s-text>{ i18n.translate('status-block-no-order') }</s-text>
           </s-banner>
         ) }
 
-        { hasOrder && isIdle && (
-          <s-clickable
-            padding="base"
-            onClick={ () => { checkOrder(); } }
-            accessibilityLabel={ i18n.translate('status-block-click-prompt') }
-          >
-            <s-stack direction="block" gap="base" alignItems="center">
-              <s-image
-                src={ LOGO_URL }
-                alt="kitsuchan"
-                inlineSize="fill"
-                aspectRatio="1/1"
-                objectFit="contain"
-              />
-              <s-text>{ i18n.translate('status-block-click-prompt') }</s-text>
-            </s-stack>
-          </s-clickable>
+        { orderId && view === 'idle' && (
+          <s-stack direction="block" gap="base" alignItems="center">
+            <s-image
+              src={ LOGO_URL }
+              alt="kitsuchan"
+              inlineSize="fill"
+              aspectRatio="1/1"
+              objectFit="contain"
+            />
+            <s-button variant="primary" onClick={ checkOrder }>
+              { i18n.translate('status-block-check') }
+            </s-button>
+          </s-stack>
         ) }
 
-        { isLoading && (
+        { view === 'loading' && (
           <s-stack direction="inline" gap="base" alignItems="center">
             <s-spinner />
-            <s-text>{ i18n.translate('status-block-checking', { id: salesOrderNumber }) }</s-text>
+            <s-text>{ i18n.translate('status-block-checking', { id: orderId }) }</s-text>
           </s-stack>
         ) }
 
-        { isReady && onHold === true && (
+        { isFound && (
           <s-stack direction="block" gap="base">
-            <s-stack direction="inline" gap="small" alignItems="center">
-              <s-text tone="critical">{ i18n.translate('status-block-on-hold-label') }</s-text>
-              <s-text>{ i18n.translate('status-block-in-peoplevox') }</s-text>
+            <s-stack direction="block" gap="small">
+              <s-text>
+                { i18n.translate('status-block-status') }: { details.status ?? '—' }{ details.statusAlert ? ' 🚨' : '' }
+              </s-text>
+              <s-text>
+                { i18n.translate('status-block-service-code') }: { details.serviceType || '—' }
+              </s-text>
+              <s-text>
+                { i18n.translate('status-block-items') }: { details.itemCount } { details.itemCountMatches ? '✅' : '❌' }
+              </s-text>
+              <s-text>
+                { i18n.translate('status-block-on-hold') }: { i18n.translate(details.onHold ? 'status-block-yes' : 'status-block-no') }
+              </s-text>
             </s-stack>
-            <s-button
-              variant="primary"
-              disabled={ actionPending }
-              loading={ actionPending }
-              onClick={ () => { setHold(false); } }
-            >
-              { i18n.translate('status-block-clear') }
-            </s-button>
+
+            { details.actionsAllowed && (
+              <s-stack direction="inline" gap="small">
+                <s-button
+                  disabled={ isBusy }
+                  loading={ pendingAction === 'hold' }
+                  onClick={ () => { runAction(HOLD_SET_URL, 'hold', { hold: !details.onHold }); } }
+                >
+                  { details.onHold ? `${ i18n.translate('status-block-clear') } 🏁` : `${ i18n.translate('status-block-hold') } ✋` }
+                </s-button>
+                <s-button
+                  tone="critical"
+                  disabled={ isBusy }
+                  loading={ pendingAction === 'delete' }
+                  onClick={ () => { runAction(UNSYNC_URL, 'delete'); } }
+                >
+                  { i18n.translate('status-block-delete') }
+                </s-button>
+                <s-button
+                  disabled={ isBusy }
+                  loading={ pendingAction === 'sync' }
+                  onClick={ () => { runAction(SYNC_URL, 'sync'); } }
+                >
+                  { i18n.translate('status-block-sync') }
+                </s-button>
+              </s-stack>
+            ) }
           </s-stack>
         ) }
 
-        { isReady && onHold === false && (
+        { view === 'notFound' && (
           <s-stack direction="block" gap="base">
-            <s-stack direction="inline" gap="small" alignItems="center">
-              <s-text tone="info">{ i18n.translate('status-block-clear-label') }</s-text>
-              <s-text>{ i18n.translate('status-block-in-peoplevox') }</s-text>
+            <s-text>{ i18n.translate('status-block-not-found') }</s-text>
+            <s-stack direction="inline" gap="small">
+              <s-button
+                disabled={ isBusy }
+                loading={ pendingAction === 'sync' }
+                onClick={ () => { runAction(SYNC_URL, 'sync'); } }
+              >
+                { i18n.translate('status-block-sync') }
+              </s-button>
             </s-stack>
-            <s-button
-              variant="primary"
-              disabled={ actionPending }
-              loading={ actionPending }
-              onClick={ () => { setHold(true); } }
-            >
-              { i18n.translate('status-block-hold') }
-            </s-button>
           </s-stack>
         ) }
 
-        { isError && (
-          <s-stack direction="block" gap="base">
-            <s-banner tone="critical">
-              <s-text>{ i18n.translate('status-block-error', { message: errorMessage }) }</s-text>
-            </s-banner>
-            <s-button
-              onClick={ () => { checkOrder(); } }
-            >
-              { i18n.translate('status-block-retry') }
-            </s-button>
-          </s-stack>
+        { view === 'error' && (
+          <s-text-area
+            label={ i18n.translate('status-block-error') }
+            value={ errorText }
+            rows={ 10 }
+            readOnly
+          />
         ) }
       </s-stack>
     </s-admin-block>
