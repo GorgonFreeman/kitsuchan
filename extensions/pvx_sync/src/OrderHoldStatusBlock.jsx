@@ -4,10 +4,10 @@ import { render } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 
 const FUNCTIONS_URL = 'https://australia-southeast1-foxtware-rocks.cloudfunctions.net';
-const GET_URL = `${ FUNCTIONS_URL }/extEndPeoplevoxOrderGetWithItems`;
-const EDIT_URL = `${ FUNCTIONS_URL }/extEndPeoplevoxOrderEdit`;
-const DELETE_URL = `${ FUNCTIONS_URL }/extEndPeoplevoxOrderDelete`;
-const SYNC_URL = `${ FUNCTIONS_URL }/extEndPeoplevoxOrderSyncFromShopify`;
+const GET_URL = `${ FUNCTIONS_URL }/kitsuchanPeoplevoxOrderGetWithItems`;
+const EDIT_URL = `${ FUNCTIONS_URL }/kitsuchanPeoplevoxOrderEdit`;
+const DELETE_URL = `${ FUNCTIONS_URL }/kitsuchanPeoplevoxOrderDelete`;
+const SYNC_URL = `${ FUNCTIONS_URL }/kitsuchanPeoplevoxOrderSyncFromShopify`;
 const LOGO_URL = 'https://kitsuchan-446695340286.australia-southeast1.run.app/kitsuchan.png';
 
 const STATUS_NAMES = {
@@ -73,7 +73,10 @@ function detailsFromOrder(order, shopifyOrder) {
 async function callEndpoint(url, payload) {
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${ await shopify.auth.idToken() }`,
+    },
     body: JSON.stringify(payload),
   });
 
