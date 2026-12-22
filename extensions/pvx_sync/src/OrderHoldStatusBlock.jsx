@@ -4,11 +4,23 @@ import { render } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 
 const FUNCTIONS_URL = 'https://australia-southeast1-foxtware-rocks.cloudfunctions.net';
-const DETAILS_GET_URL = `${ FUNCTIONS_URL }/extEndPeoplevoxOrderDetailsGet`;
-const HOLD_SET_URL = `${ FUNCTIONS_URL }/extEndPeoplevoxOrderHoldSet`;
-const UNSYNC_URL = `${ FUNCTIONS_URL }/extEndPeoplevoxOrderUnsyncFromShopify`;
+const GET_URL = `${ FUNCTIONS_URL }/extEndPeoplevoxOrderGetWithItems`;
+const EDIT_URL = `${ FUNCTIONS_URL }/extEndPeoplevoxOrderEdit`;
+const DELETE_URL = `${ FUNCTIONS_URL }/extEndPeoplevoxOrderDelete`;
 const SYNC_URL = `${ FUNCTIONS_URL }/extEndPeoplevoxOrderSyncFromShopify`;
 const LOGO_URL = 'https://kitsuchan-446695340286.australia-southeast1.run.app/kitsuchan.png';
+
+const STATUS_NAMES = {
+  0: 'New',
+  2: 'Allocated',
+  4: 'Picked',
+  5: 'Despatched',
+  6: 'Cancelled',
+  7: 'Partially allocated',
+  8: 'Partially picked',
+  9: 'Partially despatched',
+};
+const ALERT_STATUSES = [ '0', '7' ];
 
 export default async () => {
   render(<Extension />, document.body);
@@ -20,19 +32,42 @@ function gidToId(gid) {
   return parts[ parts.length - 1 ] ?? '';
 }
 
-async function shopDomainGet() {
+async function shopifyDataGet(id) {
   const res = await fetch('shopify:admin/api/graphql.json', {
     method: 'POST',
-    body: JSON.stringify({ query: '{ shop { myshopifyDomain } }' }),
+    body: JSON.stringify({
+      query: `query Order($id: ID!) {
+        shop { myshopifyDomain }
+        order(id: $id) {
+          name
+          lineItems(first: 250) { nodes { requiresShipping } }
+        }
+      }`,
+      variables: { id },
+    }),
   });
 
   const body = await res.json();
-  const shopDomain = body.data?.shop?.myshopifyDomain;
-  if (!shopDomain) {
+  if (!body.data?.order) {
     throw new Error(JSON.stringify(body.errors ?? body, null, 2));
   }
 
-  return shopDomain;
+  return body.data;
+}
+
+function detailsFromOrder(order, shopifyOrder) {
+  const shippableItems = shopifyOrder.lineItems.nodes.filter((item) => item.requiresShipping);
+
+  return {
+    found: true,
+    orderName: shopifyOrder.name,
+    status: STATUS_NAMES[ order.Status ] ?? `Status ${ order.Status }`,
+    statusAlert: ALERT_STATUSES.includes(order.Status),
+    serviceType: order.ServiceType,
+    itemCount: order.items.length,
+    itemCountMatches: order.items.length === shippableItems.length,
+    onHold: order.OnHold === 'True' && order.StopShip === 'True',
+  };
 }
 
 async function callEndpoint(url, payload) {
@@ -54,36 +89,43 @@ async function callEndpoint(url, payload) {
     return body.data;
   }
 
+  if (body?.error?.code === 'NOT_FOUND') {
+    return null;
+  }
+
   throw new Error(JSON.stringify(body?.error ?? body ?? { status: res.status, text }, null, 2));
 }
 
 function Extension() {
   const { i18n, data } = shopify;
 
-  const orderId = gidToId(data.selected?.[ 0 ]?.id);
-  const shopDomainRef = useRef(null);
+  const orderGid = data.selected?.[ 0 ]?.id;
+  const orderId = gidToId(orderGid);
+  const shopifyDataRef = useRef(null);
 
   const [ view, setView ] = useState('idle');
   const [ details, setDetails ] = useState(null);
   const [ errorText, setErrorText ] = useState('');
   const [ pendingAction, setPendingAction ] = useState(null);
 
-  async function runAction(url, pendingKey, extraPayload = {}) {
+  async function runAction(url, pendingKey, extraPayload = {}, toDetails = (responseData, _shopifyOrder) => responseData) {
     setPendingAction(pendingKey);
 
     try {
-      if (!shopDomainRef.current) {
-        shopDomainRef.current = await shopDomainGet();
+      if (!shopifyDataRef.current) {
+        shopifyDataRef.current = await shopifyDataGet(orderGid);
       }
+      const { shop, order: shopifyOrder } = shopifyDataRef.current;
 
-      const orderDetails = await callEndpoint(url, {
-        shopDomain: shopDomainRef.current,
+      const responseData = await callEndpoint(url, {
+        shopDomain: shop.myshopifyDomain,
         orderId,
         ...extraPayload,
       });
 
+      const orderDetails = responseData === null ? null : await toDetails(responseData, shopifyOrder);
       setDetails(orderDetails);
-      setView(orderDetails.found ? 'found' : 'notFound');
+      setView(orderDetails?.found ? 'found' : 'notFound');
     } catch (err) {
       console.log('pvxOrderBlockError', err);
       setErrorText(err instanceof Error ? err.message : String(err));
@@ -93,9 +135,28 @@ function Extension() {
     }
   }
 
+  // Edit doesn't return the order, so update the hold here once it succeeds
+  function setHold(hold) {
+    runAction(
+      EDIT_URL,
+      'hold',
+      { orderPayload: { SalesOrderNumber: orderId, OnHold: hold, StopShip: hold } },
+      () => ({ ...details, onHold: hold }),
+    );
+  }
+
+  function syncOrder() {
+    runAction(
+      SYNC_URL,
+      'sync',
+      { options: { confirmSynced: true } },
+      async (_, shopifyOrder) => detailsFromOrder(await callEndpoint(GET_URL, { orderId }), shopifyOrder),
+    );
+  }
+
   function checkOrder() {
     setView('loading');
-    runAction(DETAILS_GET_URL, 'check');
+    runAction(GET_URL, 'check', {}, detailsFromOrder);
   }
 
   const isBusy = pendingAction !== null;
@@ -149,32 +210,30 @@ function Extension() {
               </s-text>
             </s-stack>
 
-            { details.actionsAllowed && (
-              <s-stack direction="inline" gap="small">
-                <s-button
-                  disabled={ isBusy }
-                  loading={ pendingAction === 'hold' }
-                  onClick={ () => { runAction(HOLD_SET_URL, 'hold', { hold: !details.onHold }); } }
-                >
-                  { details.onHold ? `${ i18n.translate('status-block-clear') } 🏁` : `${ i18n.translate('status-block-hold') } ✋` }
-                </s-button>
-                <s-button
-                  tone="critical"
-                  disabled={ isBusy }
-                  loading={ pendingAction === 'delete' }
-                  onClick={ () => { runAction(UNSYNC_URL, 'delete'); } }
-                >
-                  { i18n.translate('status-block-delete') }
-                </s-button>
-                <s-button
-                  disabled={ isBusy }
-                  loading={ pendingAction === 'sync' }
-                  onClick={ () => { runAction(SYNC_URL, 'sync'); } }
-                >
-                  { i18n.translate('status-block-sync') }
-                </s-button>
-              </s-stack>
-            ) }
+            <s-stack direction="inline" gap="small">
+              <s-button
+                disabled={ isBusy }
+                loading={ pendingAction === 'hold' }
+                onClick={ () => { setHold(!details.onHold); } }
+              >
+                { details.onHold ? `${ i18n.translate('status-block-clear') } 🏁` : `${ i18n.translate('status-block-hold') } ✋` }
+              </s-button>
+              <s-button
+                tone="critical"
+                disabled={ isBusy }
+                loading={ pendingAction === 'delete' }
+                onClick={ () => { runAction(DELETE_URL, 'delete'); } }
+              >
+                { i18n.translate('status-block-delete') }
+              </s-button>
+              <s-button
+                disabled={ isBusy }
+                loading={ pendingAction === 'sync' }
+                onClick={ syncOrder }
+              >
+                { i18n.translate('status-block-sync') }
+              </s-button>
+            </s-stack>
           </s-stack>
         ) }
 
@@ -185,7 +244,7 @@ function Extension() {
               <s-button
                 disabled={ isBusy }
                 loading={ pendingAction === 'sync' }
-                onClick={ () => { runAction(SYNC_URL, 'sync'); } }
+                onClick={ syncOrder }
               >
                 { i18n.translate('status-block-sync') }
               </s-button>
