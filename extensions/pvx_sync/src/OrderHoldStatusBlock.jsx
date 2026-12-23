@@ -194,7 +194,7 @@ function Extension() {
     runAction(
       SYNC_URL,
       'sync',
-      { options: { confirmSynced: true } },
+      {},
       async (_, shopifyOrder) => detailsFromOrder(await callEndpoint(GET_URL, { orderId }), shopifyOrder),
     );
   }
