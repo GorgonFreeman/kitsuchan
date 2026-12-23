@@ -1,7 +1,7 @@
 /** @jsxImportSource preact */
 import '@shopify/ui-extensions/preact';
 import { render } from 'preact';
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 const FUNCTIONS_URL = 'https://australia-southeast1-foxtware-rocks.cloudfunctions.net';
 const GET_URL = `${ FUNCTIONS_URL }/kitsuchanPeoplevoxOrderGetWithItems`;
@@ -21,6 +21,11 @@ const STATUS_NAMES = {
   9: 'Partially despatched',
 };
 const ALERT_STATUSES = [ '0', '7' ];
+const FINISHED_STATUSES = [ '5', '6', '9' ];
+// Delete and sync aren't offered once picking starts, or on statuses we don't recognise (e.g. being picked)
+const UNPICKED_STATUSES = [ '0', '2', '7' ];
+// Views that replace the whole block with a message
+const BLOCKED_VIEWS = [ 'archived', 'not-shippable', 'fulfilled' ];
 
 export default async () => {
   render(<Extension />, document.body);
@@ -40,7 +45,10 @@ async function shopifyDataGet(id) {
         shop { myshopifyDomain }
         order(id: $id) {
           name
-          lineItems(first: 250) { nodes { requiresShipping } }
+          closed
+          cancelledAt
+          displayFinancialStatus
+          lineItems(first: 250) { nodes { requiresShipping fulfillmentStatus quantity currentQuantity } }
         }
       }`,
       variables: { id },
@@ -55,6 +63,23 @@ async function shopifyDataGet(id) {
   return body.data;
 }
 
+function initialView({ closed, cancelledAt, lineItems }) {
+  const shippableItems = lineItems.nodes.filter((item) => item.requiresShipping);
+
+  // Shopify archives most cancelled orders, but those can still need holding or deleting
+  if (closed && !cancelledAt) return 'archived';
+  if (!shippableItems.length) return 'not-shippable';
+  if (shippableItems.some((item) => item.fulfillmentStatus !== 'unfulfilled')) return 'fulfilled';
+  return 'idle';
+}
+
+// Cancelled, refunded, or with shippable items removed (sync would send the original quantities)
+function isSyncBlocked({ cancelledAt, displayFinancialStatus, lineItems }) {
+  return Boolean(cancelledAt)
+    || displayFinancialStatus === 'REFUNDED'
+    || lineItems.nodes.some((item) => item.requiresShipping && item.currentQuantity < item.quantity);
+}
+
 function detailsFromOrder(order, shopifyOrder) {
   const shippableItems = shopifyOrder.lineItems.nodes.filter((item) => item.requiresShipping);
 
@@ -67,6 +92,8 @@ function detailsFromOrder(order, shopifyOrder) {
     itemCount: order.items.length,
     itemCountMatches: order.items.length === shippableItems.length,
     onHold: order.OnHold === 'True' && order.StopShip === 'True',
+    canHold: !FINISHED_STATUSES.includes(order.Status),
+    canDeleteOrSync: UNPICKED_STATUSES.includes(order.Status),
   };
 }
 
@@ -106,10 +133,25 @@ function Extension() {
   const orderId = gidToId(orderGid);
   const shopifyDataRef = useRef(null);
 
-  const [ view, setView ] = useState('idle');
+  const [ view, setView ] = useState('init');
   const [ details, setDetails ] = useState(null);
   const [ errorText, setErrorText ] = useState('');
   const [ pendingAction, setPendingAction ] = useState(null);
+
+  useEffect(() => {
+    if (!orderGid) return;
+
+    shopifyDataGet(orderGid)
+      .then((shopifyData) => {
+        shopifyDataRef.current = shopifyData;
+        setView(initialView(shopifyData.order));
+      })
+      .catch((err) => {
+        console.log('pvxOrderBlockError', err);
+        setErrorText(err instanceof Error ? err.message : String(err));
+        setView('error');
+      });
+  }, []);
 
   async function runAction(url, pendingKey, extraPayload = {}, toDetails = (responseData, _shopifyOrder) => responseData) {
     setPendingAction(pendingKey);
@@ -164,6 +206,7 @@ function Extension() {
 
   const isBusy = pendingAction !== null;
   const isFound = view === 'found';
+  const syncBlocked = shopifyDataRef.current !== null && isSyncBlocked(shopifyDataRef.current.order);
 
   return (
     <s-admin-block heading={ isFound ? details.orderName : i18n.translate('status-block-heading') }>
@@ -172,6 +215,12 @@ function Extension() {
           <s-banner tone="warning">
             <s-text>{ i18n.translate('status-block-no-order') }</s-text>
           </s-banner>
+        ) }
+
+        { orderId && view === 'init' && <s-spinner /> }
+
+        { BLOCKED_VIEWS.includes(view) && (
+          <s-text>{ i18n.translate(`status-block-${ view }`) }</s-text>
         ) }
 
         { orderId && view === 'idle' && (
@@ -215,7 +264,7 @@ function Extension() {
 
             <s-stack direction="inline" gap="small">
               <s-button
-                disabled={ isBusy }
+                disabled={ isBusy || !details.canHold }
                 loading={ pendingAction === 'hold' }
                 onClick={ () => { setHold(!details.onHold); } }
               >
@@ -223,14 +272,14 @@ function Extension() {
               </s-button>
               <s-button
                 tone="critical"
-                disabled={ isBusy }
+                disabled={ isBusy || !details.canDeleteOrSync }
                 loading={ pendingAction === 'delete' }
                 onClick={ () => { runAction(DELETE_URL, 'delete'); } }
               >
                 { i18n.translate('status-block-delete') }
               </s-button>
               <s-button
-                disabled={ isBusy }
+                disabled={ isBusy || syncBlocked || details.onHold || !details.canDeleteOrSync }
                 loading={ pendingAction === 'sync' }
                 onClick={ syncOrder }
               >
@@ -245,7 +294,7 @@ function Extension() {
             <s-text>{ i18n.translate('status-block-not-found') }</s-text>
             <s-stack direction="inline" gap="small">
               <s-button
-                disabled={ isBusy }
+                disabled={ isBusy || syncBlocked }
                 loading={ pendingAction === 'sync' }
                 onClick={ syncOrder }
               >
