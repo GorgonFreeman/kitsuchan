@@ -137,6 +137,7 @@ function Extension() {
   const [ details, setDetails ] = useState(null);
   const [ errorText, setErrorText ] = useState('');
   const [ pendingAction, setPendingAction ] = useState(null);
+  const [ confirmingDelete, setConfirmingDelete ] = useState(false);
 
   useEffect(() => {
     if (!orderGid) return;
@@ -188,6 +189,11 @@ function Extension() {
       { orderPayload: { SalesOrderNumber: orderId, OnHold: hold, StopShip: hold } },
       () => ({ ...details, onHold: hold }),
     );
+  }
+
+  function deleteOrder() {
+    setConfirmingDelete(false);
+    runAction(DELETE_URL, 'delete');
   }
 
   function syncOrder() {
@@ -272,9 +278,9 @@ function Extension() {
               </s-button>
               <s-button
                 tone="critical"
-                disabled={ isBusy || !details.canDeleteOrSync }
+                disabled={ isBusy || confirmingDelete || !details.canDeleteOrSync }
                 loading={ pendingAction === 'delete' }
-                onClick={ () => { runAction(DELETE_URL, 'delete'); } }
+                onClick={ () => { setConfirmingDelete(true); } }
               >
                 { i18n.translate('status-block-delete') }
               </s-button>
@@ -286,6 +292,22 @@ function Extension() {
                 { i18n.translate('status-block-sync') }
               </s-button>
             </s-stack>
+
+            { confirmingDelete && (
+              <s-banner tone="warning">
+                <s-stack direction="block" gap="base">
+                  <s-text>{ i18n.translate('status-block-delete-confirm') }</s-text>
+                  <s-stack direction="inline" gap="small">
+                    <s-button tone="critical" disabled={ isBusy } onClick={ deleteOrder }>
+                      { i18n.translate('status-block-delete-yes') }
+                    </s-button>
+                    <s-button onClick={ () => { setConfirmingDelete(false); } }>
+                      { i18n.translate('status-block-cancel') }
+                    </s-button>
+                  </s-stack>
+                </s-stack>
+              </s-banner>
+            ) }
           </s-stack>
         ) }
 
