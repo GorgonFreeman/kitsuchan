@@ -25,7 +25,7 @@ const FINISHED_STATUSES = [ '5', '6', '9' ];
 // Delete and sync aren't offered once picking starts, or on statuses we don't recognise (e.g. being picked)
 const UNPICKED_STATUSES = [ '0', '2', '7' ];
 // Views that replace the whole block with a message
-const BLOCKED_VIEWS = [ 'archived', 'not-shippable', 'fulfilled' ];
+const BLOCKED_VIEWS = [ 'too-old', 'archived', 'not-shippable', 'fulfilled' ];
 
 export default async () => {
   render(<Extension />, document.body);
@@ -56,7 +56,7 @@ async function shopifyDataGet(id) {
   });
 
   const body = await res.json();
-  if (!body.data?.order) {
+  if (!body.data || body.errors) {
     throw new Error(JSON.stringify(body.errors ?? body, null, 2));
   }
 
@@ -144,6 +144,12 @@ function Extension() {
 
     shopifyDataGet(orderGid)
       .then((shopifyData) => {
+        // Without the read_all_orders scope, Shopify returns null for orders over 60 days old
+        if (!shopifyData.order) {
+          setView('too-old');
+          return;
+        }
+
         shopifyDataRef.current = shopifyData;
         setView(initialView(shopifyData.order));
       })
