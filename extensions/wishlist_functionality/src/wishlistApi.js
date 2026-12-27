@@ -1,28 +1,12 @@
 import { OPS_URL } from './regionConfig.js';
 
-const WISHLIST_HMAC_SECRET = 'WhiteFxoxoE4g$J9hR7pK2nD8wQ1fT';
-
-async function hmacHex(secret, message) {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw',
-    enc.encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
-  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message));
-  return [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
 export async function callOperation({ customerId, config, operation, ...payload }) {
-  const token = await hmacHex(WISHLIST_HMAC_SECRET, customerId);
   const res = await fetch(OPS_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'x-wf-value': customerId,
-      'x-wf-token': token,
+      Authorization: `Bearer ${ await shopify.auth.idToken() }`,
     },
     body: JSON.stringify({ config, operation, ...payload }),
   });
