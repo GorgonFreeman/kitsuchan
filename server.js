@@ -174,6 +174,14 @@ async function handleRequest(req, res) {
       res.end(JSON.stringify({ error: 'Missing shop' }));
       return;
     }
+    // App Bridge adds this ID token to our own fetches. It throws if it's missing, forged, expired or for another app.
+    const token = (req.headers.authorization ?? '').replace('Bearer ', '');
+    const claims = await shopify.session.decodeSessionToken(token).catch(() => null);
+    if (claims?.dest !== `https://${ shop }`) {
+      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
     const existing = await loadSession(shop);
     if (!existing?.accessToken) {
       res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
