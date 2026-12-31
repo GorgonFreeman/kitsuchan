@@ -3,7 +3,7 @@ import '@shopify/ui-extensions/preact';
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
 
-const SYNC_URL = 'https://australia-southeast1-foxtware.cloudfunctions.net/apexCatalogueSyncReconsilePvx';
+const SYNC_URL = 'https://australia-southeast1-foxtware-rocks.cloudfunctions.net/catalogueSyncReconcilePvx';
 const BULK_TARGET = 'admin.product-index.selection-action.render';
 
 export default async () => {
@@ -27,14 +27,23 @@ function Extension() {
     setStatus('syncing');
     setErrorMessage('');
     try {
+      const token = await shopify.auth.idToken();
       const res = await fetch(SYNC_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ options: { productIds } }),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${ token }`,
+        },
+        body: JSON.stringify({ productIds, options: { dryRun: false, limit: count } }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok || body.success !== true) {
-        throw new Error(body.error ?? body.message ?? `HTTP ${ res.status }`);
+      if (!res.ok || body?.ok !== true) {
+        throw new Error(body?.error?.message ?? body?.message ?? `Sync failed (HTTP ${ res.status })`);
+      }
+      const result = body.data;
+      if (result?.dryRun !== false || result.done !== true || result.results?.length !== count
+        || result.results.some((row) => row.error || row.data?.status === 'skipped')) {
+        throw new Error('Some products were skipped or did not finish syncing to Peoplevox.');
       }
       setStatus('success');
     } catch (err) {

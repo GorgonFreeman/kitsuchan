@@ -3,7 +3,7 @@ import '@shopify/ui-extensions/preact';
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
 
-const SYNC_URL = 'https://australia-southeast1-foxtware.cloudfunctions.net/apexCatalogueShopifyToShopify';
+const SYNC_URL = 'https://australia-southeast1-foxtware-rocks.cloudfunctions.net/catalogueSyncShopifyToShopify';
 const BULK_TARGET = 'admin.product-index.selection-action.render';
 
 export default async () => {
@@ -27,14 +27,25 @@ function Extension() {
     setStatus('syncing');
     setErrorMessage('');
     try {
+      const token = await shopify.auth.idToken();
+      const targets = [ 'uk', 'us' ];
       const res = await fetch(SYNC_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ productIds }),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${ token }`,
+        },
+        body: JSON.stringify({ productIds, options: { targets, dryRun: false } }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok || body.success !== true) {
-        throw new Error(body.error ?? body.message ?? `HTTP ${ res.status }`);
+      const results = body?.data?.results;
+      if (!res.ok || body?.ok !== true) {
+        const failed = results?.find((row) => row.status === 'blocked');
+        throw new Error(body?.error?.message ?? failed?.message ?? body?.message ?? `Sync failed (HTTP ${ res.status })`);
+      }
+      if (body.data?.dryRun !== false || results?.length !== count * targets.length
+        || results.some((row) => row.status !== 'complete')) {
+        throw new Error('Some products were excluded or did not finish syncing to both regions.');
       }
       setStatus('success');
     } catch (err) {
